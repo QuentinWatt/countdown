@@ -16,7 +16,12 @@ import {
   createNumberBags,
   drawNumber,
   generateTarget,
+  isPlayedTotalValid,
   isValidNumberSelection,
+  normalizePlayedTotal,
+  numbersDistance,
+  numbersPoints,
+  parsePlayedTotal,
   type NumberKind,
 } from '~/utils/numbers'
 
@@ -38,6 +43,11 @@ export interface TeamWord {
   word: string
   dictionaryStatus: DictionaryStatus
   dictionaryCheckId: number
+}
+
+export interface TeamTotal {
+  teamId: string
+  total: string
 }
 
 interface RoundResult {
@@ -82,6 +92,12 @@ export interface NumbersRound extends RoundResult {
   target: number | null
   timerStarted: boolean
   secondsLeft: number
+  solverStatus: SolverStatus
+  solverWorking: string
+  solverResult: number | null
+  solverExact: boolean
+  answersRevealed: boolean
+  teamTotals: TeamTotal[]
 }
 
 export type GameRound = LettersRound | NumbersRound
@@ -171,6 +187,12 @@ export const useGameStore = defineStore('game', {
               target: null,
               timerStarted: false,
               secondsLeft: ROUND_SECONDS,
+              solverStatus: 'idle',
+              solverWorking: '',
+              solverResult: null,
+              solverExact: false,
+              answersRevealed: false,
+              teamTotals: [],
               ...emptyResult(),
             }
       this.rounds.push(round)
@@ -232,6 +254,9 @@ export const useGameStore = defineStore('game', {
       if (round.type === 'letters') {
         void this.startLettersSolve(round.id)
       }
+      if (round.type === 'numbers') {
+        void this.startNumbersSolve(round.id)
+      }
     },
     async startLettersSolve(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
@@ -260,6 +285,36 @@ export const useGameStore = defineStore('game', {
         round.solverStatus = 'error'
       }
     },
+    async startNumbersSolve(roundId: string) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'numbers' || round.target === null) {
+        return
+      }
+      if (round.solverStatus === 'loading') {
+        return
+      }
+      round.solverStatus = 'loading'
+      round.solverWorking = ''
+      round.solverResult = null
+      round.solverExact = false
+      try {
+        const data = await $fetch<{
+          result: number
+          exact: boolean
+          working: string
+        }>('/api/numbers/solve', {
+          method: 'POST',
+          timeout: 40_000,
+          body: { numbers: round.numbers, target: round.target },
+        })
+        round.solverResult = data.result
+        round.solverExact = data.exact
+        round.solverWorking = data.working
+        round.solverStatus = 'ready'
+      } catch {
+        round.solverStatus = 'error'
+      }
+    },
     ensureTeamWordSlots(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
       if (!round) {
@@ -283,6 +338,44 @@ export const useGameStore = defineStore('game', {
           entry.dictionaryCheckId = 0
         }
       }
+    },
+    ensureTeamTotalSlots(roundId: string) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'numbers') {
+        return
+      }
+      for (const team of this.teams) {
+        if (!round.teamTotals.some((entry) => entry.teamId === team.id)) {
+          round.teamTotals.push({ teamId: team.id, total: '' })
+        }
+      }
+    },
+    setTeamTotal(roundId: string, teamId: string, total: string) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'numbers') {
+        return
+      }
+      if (round.secondsLeft > 0 || round.answersRevealed || round.completed) {
+        return
+      }
+      if (!this.teams.some((team) => team.id === teamId)) {
+        return
+      }
+      this.ensureTeamTotalSlots(roundId)
+      const entry = round.teamTotals.find((item) => item.teamId === teamId)
+      if (entry) {
+        entry.total = normalizePlayedTotal(total)
+      }
+    },
+    teamTotalsReady(roundId: string): boolean {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'numbers') {
+        return false
+      }
+      return this.teams.every((team) => {
+        const entry = round.teamTotals.find((item) => item.teamId === team.id)
+        return isPlayedTotalValid(entry?.total ?? '')
+      })
     },
     setTeamWord(roundId: string, teamId: string, word: string) {
       const round = this.rounds.find((item) => item.id === roundId)
@@ -388,13 +481,16 @@ export const useGameStore = defineStore('game', {
     },
     revealAnswers(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
-      if (!round || round.type !== 'letters') {
+      if (!round) {
         return
       }
       if (round.solverStatus !== 'ready' || round.secondsLeft > 0) {
         return
       }
-      if (!this.teamWordsReady(roundId)) {
+      if (round.type === 'letters' && !this.teamWordsReady(roundId)) {
+        return
+      }
+      if (round.type === 'numbers' && (!round.solverWorking || !this.teamTotalsReady(roundId))) {
         return
       }
       round.answersRevealed = true
@@ -406,6 +502,7 @@ export const useGameStore = defineStore('game', {
       }
       round.secondsLeft = 0
       this.ensureTeamWordSlots(round.id)
+      this.ensureTeamTotalSlots(round.id)
     },
     tickTimer(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
@@ -415,6 +512,7 @@ export const useGameStore = defineStore('game', {
       round.secondsLeft -= 1
       if (round.secondsLeft === 0) {
         this.ensureTeamWordSlots(round.id)
+        this.ensureTeamTotalSlots(round.id)
       }
     },
     completeRound(payload: CompleteRoundPayload) {
@@ -484,18 +582,38 @@ export const useGameStore = defineStore('game', {
           winner.score += points
         }
       } else {
-        const points = Math.max(0, Math.floor(payload.points ?? 0))
-        if (points < 1) {
+        if (round.target === null || !this.teamTotalsReady(round.id)) {
           return
         }
-        if (payload.isDraw) {
+        this.ensureTeamTotalSlots(round.id)
+        const target = round.target
+        const scored = this.teams.map((team) => {
+          const entry = round.teamTotals.find((item) => item.teamId === team.id)
+          const total = parsePlayedTotal(entry?.total ?? '')
+          const distance = total === null ? Number.POSITIVE_INFINITY : numbersDistance(total, target)
+          return { teamId: team.id, total, distance }
+        })
+        const finite = scored.filter((entry) => Number.isFinite(entry.distance))
+        const best = finite.length ? Math.min(...finite.map((entry) => entry.distance)) : Number.POSITIVE_INFINITY
+        const points = Number.isFinite(best) ? numbersPoints(best) : 0
+        const leaders = points > 0
+          ? scored.filter((entry) => entry.distance === best)
+          : []
+
+        round.points = points
+        if (leaders.length !== 1) {
           round.isDraw = true
           round.winnerTeamId = null
-          for (const team of this.teams) {
-            team.score += points
+          if (points > 0) {
+            for (const leader of leaders) {
+              const team = this.teams.find((item) => item.id === leader.teamId)
+              if (team) {
+                team.score += points
+              }
+            }
           }
         } else {
-          const winner = this.teams.find((team) => team.id === payload.winnerTeamId)
+          const winner = this.teams.find((item) => item.id === leaders[0]?.teamId)
           if (!winner) {
             return
           }
@@ -503,7 +621,6 @@ export const useGameStore = defineStore('game', {
           round.winnerTeamId = winner.id
           winner.score += points
         }
-        round.points = points
       }
 
       round.completed = true

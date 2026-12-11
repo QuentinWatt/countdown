@@ -50,10 +50,13 @@
         aria-label="Team words"
       >
         <label
-          v-for="team in game.teams"
+          v-for="(team, index) in game.teams"
           :key="team.id"
           class="team-word"
-          :class="{ invalid: wordError(team.id) }"
+          :class="[
+            index === 0 ? 'left' : 'right',
+            { invalid: wordError(team.id) },
+          ]"
         >
           <span class="team-name">{{ team.name }}</span>
           <input
@@ -570,13 +573,20 @@ h1 {
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
   width: min(40rem, 100%);
-  text-align: left;
 }
 
 .team-word {
   display: flex;
   flex-direction: column;
   gap: 0.35rem;
+}
+
+.team-word.left {
+  text-align: left;
+}
+
+.team-word.right {
+  text-align: right;
 }
 
 .team-name {

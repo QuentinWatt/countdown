@@ -39,6 +39,12 @@ async function confirm() {
     await navigateTo('/rounds')
     return
   }
+  if (round?.type === 'numbers') {
+    game.ensureTeamTotalSlots(round.id)
+    game.completeRound({ roundId: round.id })
+    await navigateTo('/rounds')
+    return
+  }
   game.openScoreRoundModal()
 }
 </script>

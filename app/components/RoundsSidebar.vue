@@ -39,11 +39,16 @@ function roundSummary(round: GameRound): string {
       ? `${round.letters.length}/9 letters`
       : `${round.numbers.length}/6 numbers`
   }
-  const words = round.teamWords
-    .map((entry) => entry.word)
-    .filter(Boolean)
-    .join(' / ')
-  const wordBit = words ? ` · ${words}` : ''
+  const extras = round.type === 'numbers'
+    ? round.teamTotals
+      .map((entry) => entry.total)
+      .filter(Boolean)
+      .join(' / ')
+    : round.teamWords
+      .map((entry) => entry.word)
+      .filter(Boolean)
+      .join(' / ')
+  const wordBit = extras ? ` · ${extras}` : ''
   if (round.isDraw) {
     return `Draw · ${round.points} each${wordBit}`
   }

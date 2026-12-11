@@ -1,5 +1,5 @@
 <template>
-  <section class="board" :data-seconds="round.secondsLeft">
+  <section class="board" :data-solver="round.solverStatus" :data-seconds="round.secondsLeft">
     <div class="play">
       <header class="header">
         <p class="eyebrow">Numbers round</p>
@@ -45,6 +45,47 @@
       <p v-else-if="!round.timerStarted && !canStartTimer" class="hint">
         Need six numbers and a target before the clock can start.
       </p>
+      <p v-else-if="round.secondsLeft === 0 && round.solverStatus === 'error'" class="hint">
+        Couldn’t fetch a solution.
+      </p>
+
+      <div
+        v-if="round.secondsLeft === 0 && round.timerStarted"
+        class="team-totals"
+        aria-label="Team totals"
+      >
+        <label
+          v-for="(team, index) in game.teams"
+          :key="team.id"
+          class="team-total"
+          :class="[
+            index === 0 ? 'left' : 'right',
+            { invalid: totalError(team.id) },
+          ]"
+        >
+          <span class="team-name">{{ team.name }}</span>
+          <input
+            :value="teamTotal(team.id)"
+            type="text"
+            inputmode="numeric"
+            maxlength="6"
+            autocomplete="off"
+            :disabled="round.answersRevealed || round.completed"
+            :aria-invalid="totalError(team.id) ? 'true' : 'false'"
+            :aria-describedby="`total-preview-${team.id}`"
+            @input="onTeamTotalInput(team.id, $event)"
+          />
+          <span :id="`total-preview-${team.id}`" class="total-preview">{{ totalPreview(team.id) }}</span>
+        </label>
+      </div>
+
+      <div v-if="round.answersRevealed" class="solution" aria-label="Solution">
+        <p class="solution-label">
+          {{ round.solverExact ? 'Exact solution' : 'Closest solution' }}
+          <template v-if="round.solverResult !== null"> · {{ round.solverResult }}</template>
+        </p>
+        <pre class="solution-working">{{ round.solverWorking }}</pre>
+      </div>
     </div>
 
     <div class="clock-row">
@@ -70,6 +111,23 @@
         Skip timer
       </button>
       <button
+        v-else-if="round.secondsLeft === 0 && !round.answersRevealed && round.solverStatus !== 'error'"
+        type="button"
+        class="show-answers"
+        :disabled="!canShowSolution"
+        @click="game.revealAnswers(round.id)"
+      >
+        {{ round.solverStatus === 'ready' ? 'Show solution' : 'Looking up solution…' }}
+      </button>
+      <button
+        v-else-if="round.secondsLeft === 0 && round.solverStatus === 'error'"
+        type="button"
+        class="try-again"
+        @click="game.startNumbersSolve(round.id)"
+      >
+        Try again
+      </button>
+      <button
         v-if="canEndRound"
         type="button"
         class="end-round"
@@ -87,7 +145,11 @@ import {
   NUMBER_SPLIT_RULE,
   canPickNumberKind,
   countLarge,
+  isPlayedTotalValid,
   isValidNumberSelection,
+  numbersDistance,
+  numbersPoints,
+  parsePlayedTotal,
 } from '~/utils/numbers'
 import { useGameStore, type NumbersRound } from '~/stores/game'
 
@@ -134,12 +196,76 @@ const clockHint = computed(() =>
     : 'Pick 6 numbers, then start the clock',
 )
 
+const canShowSolution = computed(
+  () =>
+    props.round.solverStatus === 'ready'
+    && Boolean(props.round.solverWorking)
+    && game.teamTotalsReady(props.round.id),
+)
+
 const canEndRound = computed(
   () =>
     !props.round.completed
     && props.round.timerStarted
-    && props.round.secondsLeft === 0,
+    && props.round.secondsLeft === 0
+    && (props.round.answersRevealed || props.round.solverStatus === 'error')
+    && game.teamTotalsReady(props.round.id),
 )
+
+function teamTotal(teamId: string) {
+  return props.round.teamTotals.find((entry) => entry.teamId === teamId)?.total ?? ''
+}
+
+function totalError(teamId: string) {
+  return isPlayedTotalValid(teamTotal(teamId)) ? '' : 'Enter a whole number'
+}
+
+function scoredTotals() {
+  const target = props.round.target
+  if (target === null) {
+    return []
+  }
+  return game.teams.map((team) => {
+    const total = parsePlayedTotal(teamTotal(team.id))
+    const distance = total === null ? Number.POSITIVE_INFINITY : numbersDistance(total, target)
+    return { teamId: team.id, total, distance }
+  })
+}
+
+function totalPreview(teamId: string) {
+  const error = totalError(teamId)
+  if (error) {
+    return error
+  }
+  const total = parsePlayedTotal(teamTotal(teamId))
+  if (total === null) {
+    return 'No total · 0 points'
+  }
+  if (props.round.target === null) {
+    return String(total)
+  }
+  const distance = numbersDistance(total, props.round.target)
+  const band = numbersPoints(distance)
+  const scored = scoredTotals()
+  const finite = scored.filter((entry) => Number.isFinite(entry.distance))
+  const best = finite.length ? Math.min(...finite.map((entry) => entry.distance)) : Number.POSITIVE_INFINITY
+  const points = Number.isFinite(best) ? numbersPoints(best) : 0
+  const isClosest = points > 0 && distance === best
+  const bandLabel = distance === 0 ? 'Exact' : `${distance} away`
+  if (isClosest) {
+    return `${bandLabel} · ${points} points`
+  }
+  if (band > 0) {
+    return `${bandLabel} · 0 (not closest)`
+  }
+  return `${bandLabel} · 0 points`
+}
+
+function onTeamTotalInput(teamId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  game.setTeamTotal(props.round.id, teamId, input.value)
+  input.value = teamTotal(teamId)
+}
 
 function clearTicker() {
   if (ticker) {
@@ -347,6 +473,56 @@ h1 {
   color: #c9d7f5;
 }
 
+.show-answers,
+.try-again {
+  appearance: none;
+  border: 2px solid var(--studio-gold);
+  color: var(--studio-navy);
+  cursor: pointer;
+  padding: 0.85rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #ffe58a, var(--studio-gold) 55%, #c9a22a);
+}
+
+.show-answers:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.solution {
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+  width: min(36rem, 100%);
+  text-align: left;
+}
+
+.solution-label {
+  margin: 0;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: var(--studio-gold);
+  text-align: center;
+}
+
+.solution-working {
+  margin: 0;
+  padding: 0.9rem 1rem;
+  background: #081433;
+  border: 2px solid #7aa4ff;
+  border-radius: 0.55rem;
+  color: var(--studio-cream);
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 0.95rem;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  overflow-x: auto;
+}
+
 .skip-timer,
 .end-round {
   appearance: none;
@@ -370,5 +546,66 @@ h1 {
   margin: 0;
   color: var(--studio-cream);
   font-size: 0.9rem;
+}
+
+.team-totals {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  width: min(40rem, 100%);
+}
+
+.team-total {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.team-total.left {
+  text-align: left;
+}
+
+.team-total.right {
+  text-align: right;
+}
+
+.team-name {
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--studio-gold);
+}
+
+.team-total input {
+  appearance: none;
+  border: 2px solid #7aa4ff;
+  border-radius: 0.55rem;
+  background: var(--studio-navy);
+  color: var(--studio-white);
+  padding: 0.65rem 0.75rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.team-total.invalid input,
+.team-total input[aria-invalid='true'] {
+  border-color: #ff8a8a;
+}
+
+.team-total input:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.total-preview {
+  min-height: 1.2em;
+  color: var(--studio-cream);
+  font-size: 0.85rem;
+}
+
+.team-total.invalid .total-preview {
+  color: #ff8a8a;
 }
 </style>
