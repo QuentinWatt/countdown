@@ -37,7 +37,7 @@ function roundSummary(round: GameRound): string {
   if (!round.completed) {
     return round.type === 'letters'
       ? `${round.letters.length}/9 letters`
-      : 'In play'
+      : `${round.numbers.length}/6 numbers`
   }
   const words = round.teamWords
     .map((entry) => entry.word)

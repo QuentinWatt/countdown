@@ -10,9 +10,19 @@ import {
   isValidLetterSplit,
   normalizePlayedWord,
 } from '~/utils/letters'
+import {
+  NUMBER_SLOTS,
+  canPickNumberKind,
+  createNumberBags,
+  drawNumber,
+  generateTarget,
+  isValidNumberSelection,
+  type NumberKind,
+} from '~/utils/numbers'
 
 export type RoundType = 'letters' | 'numbers'
 export type LetterKind = 'vowel' | 'consonant'
+export type { NumberKind }
 export type SolverStatus = 'idle' | 'loading' | 'ready' | 'error'
 
 export interface Team {
@@ -66,6 +76,10 @@ export interface NumbersRound extends RoundResult {
   id: string
   type: 'numbers'
   startedAt: number
+  numbers: number[]
+  smalls: number[]
+  larges: number[]
+  target: number | null
   timerStarted: boolean
   secondsLeft: number
 }
@@ -152,6 +166,9 @@ export const useGameStore = defineStore('game', {
               id,
               type,
               startedAt,
+              numbers: [],
+              ...createNumberBags(),
+              target: null,
               timerStarted: false,
               secondsLeft: ROUND_SECONDS,
               ...emptyResult(),
@@ -179,12 +196,36 @@ export const useGameStore = defineStore('game', {
       }
       round.letters.push(letter)
     },
+    pickNumber(roundId: string, kind: NumberKind) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'numbers') {
+        return
+      }
+      if (round.numbers.length >= NUMBER_SLOTS || round.timerStarted) {
+        return
+      }
+      if (!canPickNumberKind(round.numbers, kind, { smalls: round.smalls, larges: round.larges })) {
+        return
+      }
+      const bag = kind === 'small' ? round.smalls : round.larges
+      const value = drawNumber(bag)
+      if (value === undefined) {
+        return
+      }
+      round.numbers.push(value)
+      if (round.numbers.length === NUMBER_SLOTS && round.target === null) {
+        round.target = generateTarget()
+      }
+    },
     startTimer(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
       if (!round || round.timerStarted) {
         return
       }
       if (round.type === 'letters' && !isValidLetterSplit(round.letters)) {
+        return
+      }
+      if (round.type === 'numbers' && (!isValidNumberSelection(round.numbers) || round.target === null)) {
         return
       }
       round.timerStarted = true
