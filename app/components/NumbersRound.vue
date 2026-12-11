@@ -13,7 +13,12 @@ const game = useGameStore()
     <p class="eyebrow">Numbers round</p>
     <h1>Numbers</h1>
     <p class="copy">Number tiles and the target come next. This round is stored in the sidebar.</p>
-    <button type="button" class="end-round" @click="game.openEndRoundConfirm()">
+    <button
+      v-if="!round.completed"
+      type="button"
+      class="end-round"
+      @click="game.openEndRoundConfirm()"
+    >
       End round
     </button>
   </section>

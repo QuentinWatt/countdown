@@ -1,35 +1,53 @@
 <template>
-  <section class="board">
-    <header class="header">
-      <p class="eyebrow">Letters round</p>
-      <h1>Pick nine letters</h1>
-    </header>
+  <section class="board" :data-solver="round.solverStatus" :data-seconds="round.secondsLeft">
+    <div class="play">
+      <header class="header">
+        <p class="eyebrow">Letters round</p>
+        <h1>Pick nine letters</h1>
+      </header>
 
-    <ol class="tiles" aria-label="Selected letters">
-      <li v-for="index in LETTER_SLOTS" :key="index" class="tile">
-        {{ round.letters[index - 1] || '' }}
-      </li>
-    </ol>
+      <ol class="tiles" aria-label="Selected letters">
+        <li v-for="index in LETTER_SLOTS" :key="index" class="tile">
+          {{ round.letters[index - 1] || '' }}
+        </li>
+      </ol>
 
-    <p class="count">{{ round.letters.length }} / {{ LETTER_SLOTS }}</p>
+      <p class="count">{{ round.letters.length }} / {{ LETTER_SLOTS }}</p>
 
-    <div class="picks">
-      <button
-        type="button"
-        class="pick"
-        :disabled="!canPick || !round.vowels.length"
-        @click="game.pickLetter(round.id, 'vowel')"
-      >
-        Vowel
-      </button>
-      <button
-        type="button"
-        class="pick"
-        :disabled="!canPick || !round.consonants.length"
-        @click="game.pickLetter(round.id, 'consonant')"
-      >
-        Consonant
-      </button>
+      <div class="picks">
+        <button
+          type="button"
+          class="pick"
+          :disabled="!canPick || !round.vowels.length"
+          @click="game.pickLetter(round.id, 'vowel')"
+        >
+          Vowel
+        </button>
+        <button
+          type="button"
+          class="pick"
+          :disabled="!canPick || !round.consonants.length"
+          @click="game.pickLetter(round.id, 'consonant')"
+        >
+          Consonant
+        </button>
+      </div>
+
+      <p v-if="!canStartTimer && !round.timerStarted" class="hint">
+        Select 9 letters before the timer can begin.
+      </p>
+      <p v-else-if="round.secondsLeft === 0 && round.solverStatus === 'error'" class="hint">
+        Couldn’t fetch answers.
+      </p>
+
+      <div v-if="round.answersRevealed" class="answers" aria-label="Longest words">
+        <p class="answers-label">Longest words</p>
+        <ol>
+          <li v-for="word in revealedWords" :key="word" class="answer-word">
+            <span v-for="(letter, index) in word" :key="`${word}-${index}`" class="tile">{{ letter }}</span>
+          </li>
+        </ol>
+      </div>
     </div>
 
     <div class="clock-row">
@@ -47,7 +65,24 @@
         Start the clock
       </button>
       <button
-        v-else
+        v-else-if="round.secondsLeft === 0 && !round.answersRevealed && round.solverStatus !== 'error'"
+        type="button"
+        class="show-answers"
+        :disabled="round.solverStatus !== 'ready'"
+        @click="game.revealAnswers(round.id)"
+      >
+        {{ round.solverStatus === 'ready' ? 'Show answers' : 'Looking up words…' }}
+      </button>
+      <button
+        v-else-if="round.secondsLeft === 0 && round.solverStatus === 'error'"
+        type="button"
+        class="try-again"
+        @click="game.startLettersSolve(round.id)"
+      >
+        Try again
+      </button>
+      <button
+        v-if="canEndRound"
         type="button"
         class="end-round"
         @click="game.openEndRoundConfirm()"
@@ -55,9 +90,6 @@
         End round
       </button>
     </div>
-    <p v-if="!canStartTimer && !round.timerStarted" class="hint">
-      Select 9 letters before the timer can begin.
-    </p>
   </section>
 </template>
 
@@ -84,6 +116,16 @@ const clockHint = computed(() =>
   canStartTimer.value
     ? 'Start the 30 second clock'
     : 'Select 9 letters before the timer can begin',
+)
+
+const revealedWords = computed(() => props.round.solverWords.slice(0, 2))
+
+const canEndRound = computed(
+  () =>
+    !props.round.completed
+    && props.round.timerStarted
+    && props.round.secondsLeft === 0
+    && (props.round.answersRevealed || props.round.solverStatus === 'error'),
 )
 
 function clearTicker() {
@@ -128,11 +170,20 @@ onUnmounted(clearTicker)
   min-height: 100vh;
   display: flex;
   flex-direction: column;
+  align-items: stretch;
+  justify-content: space-between;
+  gap: 1.1rem;
+  padding: 1.5rem 1.25rem 1.25rem;
+  text-align: center;
+}
+
+.play {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 1.1rem;
-  padding: 2rem 1.25rem;
-  text-align: center;
 }
 
 .header {
@@ -215,8 +266,10 @@ h1 {
 .clock-row {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 1rem;
-  margin-top: 0.5rem;
+  flex-shrink: 0;
+  padding-top: 0.5rem;
 }
 
 .clock {
@@ -246,6 +299,66 @@ h1 {
   background: #4a5c86;
   border-color: #6b7fa8;
   color: #c9d7f5;
+}
+
+.show-answers {
+  appearance: none;
+  border: 2px solid var(--studio-gold);
+  color: var(--studio-navy);
+  cursor: pointer;
+  padding: 0.85rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #ffe58a, var(--studio-gold) 55%, #c9a22a);
+}
+
+.show-answers:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.answers {
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.answers-label {
+  margin: 0;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: var(--studio-gold);
+}
+
+.answers ol {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.answer-word {
+  display: flex;
+  justify-content: center;
+  gap: 0.3rem;
+}
+
+.try-again {
+  appearance: none;
+  border: 2px solid var(--studio-gold);
+  color: var(--studio-navy);
+  cursor: pointer;
+  padding: 0.85rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  background: linear-gradient(180deg, #ffe58a, var(--studio-gold) 55%, #c9a22a);
 }
 
 .end-round {

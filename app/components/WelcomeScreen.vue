@@ -7,7 +7,7 @@
       <span v-for="(letter, index) in 'COUNTDOWN'" :key="index" class="tile">{{ letter }}</span>
     </h1>
     <p class="tagline">Letters. Numbers. Thirty seconds on the clock.</p>
-    <NuxtLink to="/rounds" class="start">Start</NuxtLink>
+    <NuxtLink to="/teams" class="start">Start</NuxtLink>
   </section>
 </template>
 

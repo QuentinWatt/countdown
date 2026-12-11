@@ -4,6 +4,13 @@
     <NuxtLink to="/rounds" class="hub" :class="{ 'is-active': route.path === '/rounds' }">
       Rounds
     </NuxtLink>
+    <p class="label">Score</p>
+    <ul class="scores">
+      <li v-for="team in game.teams" :key="team.id">
+        <span>{{ team.name }}</span>
+        <strong>{{ team.score }}</strong>
+      </li>
+    </ul>
     <p class="label">This game</p>
     <nav class="list" aria-label="Rounds">
       <p v-if="!game.rounds.length" class="empty">No rounds yet.</p>
@@ -17,9 +24,7 @@
         <span class="round-index">{{ index + 1 }}</span>
         <span class="round-meta">
           <span class="round-type">{{ round.type }}</span>
-          <span v-if="round.type === 'letters'" class="round-detail">
-            {{ round.letters.length }}/9 letters
-          </span>
+          <span class="round-detail">{{ roundSummary(round) }}</span>
         </span>
       </NuxtLink>
     </nav>
@@ -30,10 +35,23 @@
 </template>
 
 <script setup lang="ts">
-import { useGameStore } from '~/stores/game'
+import { useGameStore, type GameRound } from '~/stores/game'
 
 const game = useGameStore()
 const route = useRoute()
+
+function roundSummary(round: GameRound): string {
+  if (!round.completed) {
+    return round.type === 'letters'
+      ? `${round.letters.length}/9 letters`
+      : 'In play'
+  }
+  if (round.isDraw) {
+    return `Draw · ${round.points} each`
+  }
+  const winner = game.teams.find((team) => team.id === round.winnerTeamId)
+  return `${winner?.name ?? 'Winner'} · ${round.points}`
+}
 </script>
 
 <style scoped>
@@ -86,6 +104,25 @@ const route = useRoute()
   flex-direction: column;
   gap: 0.35rem;
   flex: 1;
+}
+
+.scores {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.scores li {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.35rem 0.45rem;
+  border-radius: 0.45rem;
+  background: rgba(26, 77, 179, 0.35);
+  color: var(--studio-white);
 }
 
 .empty {

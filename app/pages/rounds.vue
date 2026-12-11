@@ -1,3 +1,9 @@
+<script setup lang="ts">
+definePageMeta({
+  middleware: 'require-teams',
+})
+</script>
+
 <template>
   <div class="game-shell">
     <RoundsSidebar />
@@ -6,6 +12,7 @@
     </main>
     <NewRoundModal />
     <EndRoundModal />
+    <ScoreRoundModal />
   </div>
 </template>
 

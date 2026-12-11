@@ -34,6 +34,14 @@ const CONSONANT_COUNTS: Record<string, number> = {
 export const LETTER_SLOTS = 9
 export const ROUND_SECONDS = 30
 
+/** Countdown letters: 9-letter word scores double. */
+export function lettersPoints(wordLength: number): number {
+  if (wordLength < 1) {
+    return 0
+  }
+  return wordLength === LETTER_SLOTS ? LETTER_SLOTS * 2 : wordLength
+}
+
 function expand(counts: Record<string, number>): string[] {
   const tiles: string[] = []
   for (const [letter, count] of Object.entries(counts)) {
@@ -64,4 +72,34 @@ export function createLetterBags() {
 
 export function drawLetter(bag: string[]): string | undefined {
   return bag.pop()
+}
+
+export function canFormWord(word: string, tiles: string[]): boolean {
+  const bag = [...tiles.map((tile) => tile.toUpperCase())]
+  for (const letter of word.toUpperCase()) {
+    const index = bag.indexOf(letter)
+    if (index === -1) {
+      return false
+    }
+    bag.splice(index, 1)
+  }
+  return word.length >= 2
+}
+
+export function sanitizeSolverWords(raw: unknown, tiles: string[]): string[] {
+  const values = Array.isArray(raw) ? raw : []
+  const unique = new Set<string>()
+  for (const item of values) {
+    if (typeof item !== 'string') {
+      continue
+    }
+    const word = item.replace(/[^A-Za-z]/g, '').toUpperCase()
+    if (!canFormWord(word, tiles)) {
+      continue
+    }
+    unique.add(word)
+  }
+  return [...unique]
+    .sort((a, b) => b.length - a.length || a.localeCompare(b))
+    .slice(0, 3)
 }

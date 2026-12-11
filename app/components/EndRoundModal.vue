@@ -31,9 +31,8 @@ import { useGameStore } from '~/stores/game'
 
 const game = useGameStore()
 
-async function confirm() {
-  game.endRound()
-  await navigateTo('/rounds')
+function confirm() {
+  game.openScoreRoundModal()
 }
 </script>
 
