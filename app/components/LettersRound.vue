@@ -65,8 +65,13 @@
             :aria-invalid="wordError(team.id) ? 'true' : 'false'"
             :aria-describedby="`word-preview-${team.id}`"
             @input="onTeamWordInput(team.id, $event)"
+            @blur="onTeamWordBlur(team.id)"
           />
-          <span :id="`word-preview-${team.id}`" class="word-preview">{{ wordPreview(team.id) }}</span>
+          <span
+            :id="`word-preview-${team.id}`"
+            class="word-preview"
+            @click="retryDictionary(team.id)"
+          >{{ wordPreview(team.id) }}</span>
         </label>
       </div>
 
@@ -93,6 +98,14 @@
         @click="startClock"
       >
         Start the clock
+      </button>
+      <button
+        v-else-if="round.secondsLeft > 0"
+        type="button"
+        class="skip-timer"
+        @click="game.expireTimer(round.id)"
+      >
+        Skip timer
       </button>
       <button
         v-else-if="round.secondsLeft === 0 && !round.answersRevealed && round.solverStatus !== 'error'"
@@ -185,17 +198,22 @@ const canShowAnswers = computed(() => {
   if (props.round.solverStatus !== 'ready') {
     return false
   }
-  return game.teams.every((team) =>
-    isPlayedWordValid(teamWord(team.id), props.round.letters),
-  )
+  return game.teamWordsReady(props.round.id)
 })
+
+function teamWordEntry(teamId: string) {
+  return props.round.teamWords.find((entry) => entry.teamId === teamId)
+}
 
 function wordError(teamId: string) {
   const word = teamWord(teamId)
-  if (isPlayedWordValid(word, props.round.letters)) {
-    return ''
+  if (!isPlayedWordValid(word, props.round.letters)) {
+    return 'Use only the tiles on the board'
   }
-  return 'Use only the tiles on the board'
+  if (teamWordEntry(teamId)?.dictionaryStatus === 'invalid') {
+    return 'Not in the dictionary'
+  }
+  return ''
 }
 
 function wordPreview(teamId: string) {
@@ -207,14 +225,59 @@ function wordPreview(teamId: string) {
   if (!word) {
     return 'No word · 0 points'
   }
+  const status = teamWordEntry(teamId)?.dictionaryStatus
+  if (status === 'checking' || status === 'idle') {
+    return 'Checking dictionary…'
+  }
+  if (status === 'error') {
+    return 'Couldn’t check the dictionary'
+  }
   const awarded = lettersPoints(word.length)
   return `${word.length} letters · ${awarded} point${awarded === 1 ? '' : 's'}`
+}
+
+const dictionaryTimers: Record<string, ReturnType<typeof setTimeout>> = {}
+
+function queueDictionaryCheck(teamId: string, immediate = false) {
+  const existing = dictionaryTimers[teamId]
+  if (existing) {
+    clearTimeout(existing)
+  }
+  const run = () => {
+    delete dictionaryTimers[teamId]
+    void game.checkTeamWordDictionary(props.round.id, teamId)
+  }
+  if (immediate) {
+    run()
+    return
+  }
+  dictionaryTimers[teamId] = setTimeout(run, 450)
 }
 
 function onTeamWordInput(teamId: string, event: Event) {
   const input = event.target as HTMLInputElement
   game.setTeamWord(props.round.id, teamId, input.value)
   input.value = teamWord(teamId)
+  const word = teamWord(teamId)
+  if (!word || !isPlayedWordValid(word, props.round.letters)) {
+    const existing = dictionaryTimers[teamId]
+    if (existing) {
+      clearTimeout(existing)
+      delete dictionaryTimers[teamId]
+    }
+    return
+  }
+  queueDictionaryCheck(teamId)
+}
+
+function onTeamWordBlur(teamId: string) {
+  queueDictionaryCheck(teamId, true)
+}
+
+function retryDictionary(teamId: string) {
+  if (teamWordEntry(teamId)?.dictionaryStatus === 'error') {
+    queueDictionaryCheck(teamId, true)
+  }
 }
 
 const canEndRound = computed(
@@ -222,7 +285,8 @@ const canEndRound = computed(
     !props.round.completed
     && props.round.timerStarted
     && props.round.secondsLeft === 0
-    && (props.round.answersRevealed || props.round.solverStatus === 'error'),
+    && (props.round.answersRevealed || props.round.solverStatus === 'error')
+    && game.teamWordsReady(props.round.id),
 )
 
 function clearTicker() {
@@ -259,12 +323,22 @@ watch(
   { immediate: true },
 )
 
-onUnmounted(clearTicker)
+onUnmounted(() => {
+  clearTicker()
+  for (const teamId of Object.keys(dictionaryTimers)) {
+    const timer = dictionaryTimers[teamId]
+    if (timer) {
+      clearTimeout(timer)
+    }
+    delete dictionaryTimers[teamId]
+  }
+})
 </script>
 
 <style scoped>
 .board {
-  min-height: 100vh;
+  min-height: 100%;
+  height: 100%;
   display: flex;
   flex-direction: column;
   align-items: stretch;
@@ -466,6 +540,7 @@ h1 {
   background: linear-gradient(180deg, #ffe58a, var(--studio-gold) 55%, #c9a22a);
 }
 
+.skip-timer,
 .end-round {
   appearance: none;
   border: 2px solid var(--studio-gold);
@@ -479,6 +554,7 @@ h1 {
   text-transform: uppercase;
 }
 
+.skip-timer:hover,
 .end-round:hover {
   background: rgba(232, 197, 71, 0.12);
 }

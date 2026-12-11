@@ -6,6 +6,9 @@ definePageMeta({
 
 <template>
   <div class="game-shell">
+    <div class="scoreboard-slot">
+      <GameScoreboard />
+    </div>
     <RoundsSidebar />
     <main class="game-main">
       <NuxtPage />
@@ -21,11 +24,16 @@ definePageMeta({
   min-height: 100vh;
   display: grid;
   grid-template-columns: 16.5rem 1fr;
+  grid-template-rows: auto 1fr;
+}
+
+.scoreboard-slot {
+  grid-column: 1 / -1;
 }
 
 .game-main {
   min-width: 0;
-  min-height: 100vh;
+  min-height: 0;
 }
 
 @media (max-width: 720px) {

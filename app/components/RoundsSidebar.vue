@@ -4,13 +4,6 @@
     <NuxtLink to="/rounds" class="hub" :class="{ 'is-active': route.path === '/rounds' }">
       Rounds
     </NuxtLink>
-    <p class="label">Score</p>
-    <ul class="scores">
-      <li v-for="team in game.teams" :key="team.id">
-        <span>{{ team.name }}</span>
-        <strong>{{ team.score }}</strong>
-      </li>
-    </ul>
     <p class="label">This game</p>
     <nav class="list" aria-label="Rounds">
       <p v-if="!game.rounds.length" class="empty">No rounds yet.</p>
@@ -67,7 +60,8 @@ function roundSummary(round: GameRound): string {
   padding: 1.25rem 1rem;
   background: linear-gradient(180deg, #10265c 0%, #081433 100%);
   border-right: 1px solid #2a4a96;
-  min-height: 100vh;
+  min-height: 0;
+  height: 100%;
 }
 
 .brand {
@@ -109,25 +103,6 @@ function roundSummary(round: GameRound): string {
   flex-direction: column;
   gap: 0.35rem;
   flex: 1;
-}
-
-.scores {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 0.35rem;
-}
-
-.scores li {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.5rem;
-  padding: 0.35rem 0.45rem;
-  border-radius: 0.45rem;
-  background: rgba(26, 77, 179, 0.35);
-  color: var(--studio-white);
 }
 
 .empty {

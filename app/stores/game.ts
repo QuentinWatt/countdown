@@ -21,9 +21,13 @@ export interface Team {
   score: number
 }
 
+export type DictionaryStatus = 'idle' | 'checking' | 'valid' | 'invalid' | 'error'
+
 export interface TeamWord {
   teamId: string
   word: string
+  dictionaryStatus: DictionaryStatus
+  dictionaryCheckId: number
 }
 
 interface RoundResult {
@@ -206,6 +210,11 @@ export const useGameStore = defineStore('game', {
         })
         round.solverWords = data.words
         round.solverStatus = 'ready'
+        for (const entry of round.teamWords) {
+          if (entry.word && data.words.includes(entry.word)) {
+            entry.dictionaryStatus = 'valid'
+          }
+        }
       } catch {
         round.solverStatus = 'error'
       }
@@ -217,7 +226,20 @@ export const useGameStore = defineStore('game', {
       }
       for (const team of this.teams) {
         if (!round.teamWords.some((entry) => entry.teamId === team.id)) {
-          round.teamWords.push({ teamId: team.id, word: '' })
+          round.teamWords.push({
+            teamId: team.id,
+            word: '',
+            dictionaryStatus: 'valid',
+            dictionaryCheckId: 0,
+          })
+        }
+      }
+      for (const entry of round.teamWords) {
+        if (!entry.dictionaryStatus) {
+          entry.dictionaryStatus = entry.word ? 'idle' : 'valid'
+        }
+        if (!entry.dictionaryCheckId) {
+          entry.dictionaryCheckId = 0
         }
       }
     },
@@ -234,8 +256,76 @@ export const useGameStore = defineStore('game', {
       }
       this.ensureTeamWordSlots(roundId)
       const entry = round.teamWords.find((item) => item.teamId === teamId)
-      if (entry) {
-        entry.word = normalizePlayedWord(word)
+      if (!entry) {
+        return
+      }
+      const next = normalizePlayedWord(word)
+      if (entry.word === next) {
+        return
+      }
+      entry.word = next
+      entry.dictionaryCheckId += 1
+      if (!next) {
+        entry.dictionaryStatus = 'valid'
+        return
+      }
+      if (!isPlayedWordValid(next, round.letters)) {
+        entry.dictionaryStatus = 'idle'
+        return
+      }
+      if (round.solverWords.includes(next)) {
+        entry.dictionaryStatus = 'valid'
+        return
+      }
+      entry.dictionaryStatus = 'idle'
+    },
+    async checkTeamWordDictionary(roundId: string, teamId: string) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'letters') {
+        return
+      }
+      if (round.secondsLeft > 0 || round.answersRevealed || round.completed) {
+        return
+      }
+      this.ensureTeamWordSlots(roundId)
+      const entry = round.teamWords.find((item) => item.teamId === teamId)
+      if (!entry) {
+        return
+      }
+      if (!entry.word) {
+        entry.dictionaryStatus = 'valid'
+        return
+      }
+      if (!isPlayedWordValid(entry.word, round.letters)) {
+        entry.dictionaryStatus = 'idle'
+        return
+      }
+      if (round.solverWords.includes(entry.word)) {
+        entry.dictionaryStatus = 'valid'
+        return
+      }
+      const checkId = entry.dictionaryCheckId + 1
+      entry.dictionaryCheckId = checkId
+      entry.dictionaryStatus = 'checking'
+      const word = entry.word
+      try {
+        const data = await $fetch<{ word: string; inDictionary: boolean }>(
+          '/api/letters/dictionary',
+          {
+            method: 'POST',
+            timeout: 35_000,
+            body: { word },
+          },
+        )
+        if (entry.dictionaryCheckId !== checkId || entry.word !== word) {
+          return
+        }
+        entry.dictionaryStatus = data.inDictionary ? 'valid' : 'invalid'
+      } catch {
+        if (entry.dictionaryCheckId !== checkId || entry.word !== word) {
+          return
+        }
+        entry.dictionaryStatus = 'error'
       }
     },
     teamWordsReady(roundId: string): boolean {
@@ -245,7 +335,14 @@ export const useGameStore = defineStore('game', {
       }
       return this.teams.every((team) => {
         const entry = round.teamWords.find((item) => item.teamId === team.id)
-        return isPlayedWordValid(entry?.word ?? '', round.letters)
+        const word = entry?.word ?? ''
+        if (!isPlayedWordValid(word, round.letters)) {
+          return false
+        }
+        if (!word) {
+          return true
+        }
+        return entry?.dictionaryStatus === 'valid'
       })
     },
     revealAnswers(roundId: string) {
@@ -301,6 +398,12 @@ export const useGameStore = defineStore('game', {
           if (entry.word && (!canFormWord(entry.word, tiles) || entry.word.length > LETTER_SLOTS)) {
             return
           }
+          if (entry.word) {
+            const live = round.teamWords.find((item) => item.teamId === entry.teamId)
+            if (live?.word !== entry.word || live.dictionaryStatus !== 'valid') {
+              return
+            }
+          }
         }
 
         const scored = teamWords.map((entry) => ({
@@ -312,7 +415,11 @@ export const useGameStore = defineStore('game', {
         const leaders = scored.filter((entry) => entry.length === best && best > 0)
         const points = best > 0 ? lettersPoints(best) : 0
 
-        round.teamWords = teamWords
+        round.teamWords = teamWords.map((entry) => ({
+          ...entry,
+          dictionaryStatus: 'valid' as const,
+          dictionaryCheckId: 0,
+        }))
         round.wordLength = best || null
         round.points = points
         if (leaders.length !== 1) {

@@ -2,7 +2,7 @@
 
 A web version of the TV game **Countdown**: letters rounds (and numbers rounds later), two named teams, and a 30-second clock.
 
-When a letters round starts, [Gemini](https://ai.google.dev/) finds the longest valid words from the tiles. After the clock hits zero you can show the two longest answers, then award points (word length, or **18** for a 9-letter word). A draw gives both teams the same score.
+When a letters round starts, the app finds the longest valid words from a local dictionary and, when quota allows, [Gemini](https://ai.google.dev/). After the clock hits zero you can show the two longest answers, then award points (word length, or **18** for a 9-letter word). A draw gives both teams the same score. Typed team words are checked against the same dictionary.
 
 ## Requirements
 

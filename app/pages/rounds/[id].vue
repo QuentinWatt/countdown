@@ -25,7 +25,7 @@ watch(
 
 <style scoped>
 .missing {
-  min-height: 100vh;
+  min-height: 100%;
   display: grid;
   place-items: center;
   color: var(--studio-cream);
