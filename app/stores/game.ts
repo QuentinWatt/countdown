@@ -4,6 +4,11 @@ import {
   createLetterBags,
   drawLetter,
   lettersPoints,
+  canPickKind,
+  canFormWord,
+  isPlayedWordValid,
+  isValidLetterSplit,
+  normalizePlayedWord,
 } from '~/utils/letters'
 
 export type RoundType = 'letters' | 'numbers'
@@ -16,12 +21,18 @@ export interface Team {
   score: number
 }
 
+export interface TeamWord {
+  teamId: string
+  word: string
+}
+
 interface RoundResult {
   winnerTeamId: string | null
   isDraw: boolean
   wordLength: number | null
   points: number
   completed: boolean
+  teamWords: TeamWord[]
 }
 
 const emptyResult = (): RoundResult => ({
@@ -30,6 +41,7 @@ const emptyResult = (): RoundResult => ({
   wordLength: null,
   points: 0,
   completed: false,
+  teamWords: [],
 })
 
 export interface LettersRound extends RoundResult {
@@ -58,10 +70,11 @@ export type GameRound = LettersRound | NumbersRound
 
 export interface CompleteRoundPayload {
   roundId: string
-  isDraw: boolean
-  winnerTeamId: string | null
+  isDraw?: boolean
+  winnerTeamId?: string | null
   wordLength?: number
   points?: number
+  teamWords?: TeamWord[]
 }
 
 export const useGameStore = defineStore('game', {
@@ -152,6 +165,9 @@ export const useGameStore = defineStore('game', {
       if (round.letters.length >= LETTER_SLOTS || round.timerStarted) {
         return
       }
+      if (!canPickKind(round.letters, kind)) {
+        return
+      }
       const bag = kind === 'vowel' ? round.vowels : round.consonants
       const letter = drawLetter(bag)
       if (!letter) {
@@ -164,7 +180,7 @@ export const useGameStore = defineStore('game', {
       if (!round || round.timerStarted) {
         return
       }
-      if (round.type === 'letters' && round.letters.length < LETTER_SLOTS) {
+      if (round.type === 'letters' && !isValidLetterSplit(round.letters)) {
         return
       }
       round.timerStarted = true
@@ -185,6 +201,7 @@ export const useGameStore = defineStore('game', {
       try {
         const data = await $fetch<{ words: string[] }>('/api/letters/solve', {
           method: 'POST',
+          timeout: 120_000,
           body: { letters: round.letters },
         })
         round.solverWords = data.words
@@ -193,12 +210,53 @@ export const useGameStore = defineStore('game', {
         round.solverStatus = 'error'
       }
     },
+    ensureTeamWordSlots(roundId: string) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round) {
+        return
+      }
+      for (const team of this.teams) {
+        if (!round.teamWords.some((entry) => entry.teamId === team.id)) {
+          round.teamWords.push({ teamId: team.id, word: '' })
+        }
+      }
+    },
+    setTeamWord(roundId: string, teamId: string, word: string) {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'letters') {
+        return
+      }
+      if (round.secondsLeft > 0 || round.answersRevealed || round.completed) {
+        return
+      }
+      if (!this.teams.some((team) => team.id === teamId)) {
+        return
+      }
+      this.ensureTeamWordSlots(roundId)
+      const entry = round.teamWords.find((item) => item.teamId === teamId)
+      if (entry) {
+        entry.word = normalizePlayedWord(word)
+      }
+    },
+    teamWordsReady(roundId: string): boolean {
+      const round = this.rounds.find((item) => item.id === roundId)
+      if (!round || round.type !== 'letters') {
+        return false
+      }
+      return this.teams.every((team) => {
+        const entry = round.teamWords.find((item) => item.teamId === team.id)
+        return isPlayedWordValid(entry?.word ?? '', round.letters)
+      })
+    },
     revealAnswers(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
       if (!round || round.type !== 'letters') {
         return
       }
       if (round.solverStatus !== 'ready' || round.secondsLeft > 0) {
+        return
+      }
+      if (!this.teamWordsReady(roundId)) {
         return
       }
       round.answersRevealed = true
@@ -209,6 +267,7 @@ export const useGameStore = defineStore('game', {
         return
       }
       round.secondsLeft = 0
+      this.ensureTeamWordSlots(round.id)
     },
     tickTimer(roundId: string) {
       const round = this.rounds.find((item) => item.id === roundId)
@@ -216,6 +275,9 @@ export const useGameStore = defineStore('game', {
         return
       }
       round.secondsLeft -= 1
+      if (round.secondsLeft === 0) {
+        this.ensureTeamWordSlots(round.id)
+      }
     },
     completeRound(payload: CompleteRoundPayload) {
       const round = this.rounds.find((item) => item.id === payload.roundId)
@@ -223,38 +285,79 @@ export const useGameStore = defineStore('game', {
         return
       }
 
-      const points =
-        round.type === 'letters'
-          ? lettersPoints(payload.wordLength ?? 0)
-          : Math.max(0, Math.floor(payload.points ?? 0))
-
       if (round.type === 'letters') {
-        const length = payload.wordLength ?? 0
-        if (length < 1 || length > LETTER_SLOTS) {
+        const tiles = round.letters
+        const teamWords = (payload.teamWords ?? round.teamWords).map((entry) => ({
+          teamId: entry.teamId,
+          word: normalizePlayedWord(entry.word),
+        }))
+        if (teamWords.length !== this.teams.length) {
           return
         }
-        round.wordLength = length
-      } else if (points < 1) {
-        return
-      }
+        for (const entry of teamWords) {
+          if (!this.teams.some((team) => team.id === entry.teamId)) {
+            return
+          }
+          if (entry.word && (!canFormWord(entry.word, tiles) || entry.word.length > LETTER_SLOTS)) {
+            return
+          }
+        }
 
-      if (payload.isDraw) {
-        round.isDraw = true
-        round.winnerTeamId = null
-        for (const team of this.teams) {
-          team.score += points
+        const scored = teamWords.map((entry) => ({
+          ...entry,
+          length: entry.word.length,
+          points: entry.word ? lettersPoints(entry.word.length) : 0,
+        }))
+        const best = Math.max(0, ...scored.map((entry) => entry.length))
+        const leaders = scored.filter((entry) => entry.length === best && best > 0)
+        const points = best > 0 ? lettersPoints(best) : 0
+
+        round.teamWords = teamWords
+        round.wordLength = best || null
+        round.points = points
+        if (leaders.length !== 1) {
+          round.isDraw = true
+          round.winnerTeamId = null
+          if (points > 0) {
+            for (const leader of leaders) {
+              const team = this.teams.find((item) => item.id === leader.teamId)
+              if (team) {
+                team.score += points
+              }
+            }
+          }
+        } else {
+          const winner = this.teams.find((item) => item.id === leaders[0]?.teamId)
+          if (!winner) {
+            return
+          }
+          round.isDraw = false
+          round.winnerTeamId = winner.id
+          winner.score += points
         }
       } else {
-        const winner = this.teams.find((team) => team.id === payload.winnerTeamId)
-        if (!winner) {
+        const points = Math.max(0, Math.floor(payload.points ?? 0))
+        if (points < 1) {
           return
         }
-        round.isDraw = false
-        round.winnerTeamId = winner.id
-        winner.score += points
+        if (payload.isDraw) {
+          round.isDraw = true
+          round.winnerTeamId = null
+          for (const team of this.teams) {
+            team.score += points
+          }
+        } else {
+          const winner = this.teams.find((team) => team.id === payload.winnerTeamId)
+          if (!winner) {
+            return
+          }
+          round.isDraw = false
+          round.winnerTeamId = winner.id
+          winner.score += points
+        }
+        round.points = points
       }
 
-      round.points = points
       round.completed = true
       this.scoreRoundModalOpen = false
       this.endRoundConfirmOpen = false

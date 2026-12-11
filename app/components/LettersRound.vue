@@ -12,13 +12,14 @@
         </li>
       </ol>
 
-      <p class="count">{{ round.letters.length }} / {{ LETTER_SLOTS }}</p>
+      <p class="count">{{ round.letters.length }} / {{ LETTER_SLOTS }} · {{ splitLabel }}</p>
+      <p class="rule">{{ LETTER_SPLIT_RULE }}</p>
 
       <div class="picks">
         <button
           type="button"
           class="pick"
-          :disabled="!canPick || !round.vowels.length"
+          :disabled="!canPickVowel"
           @click="game.pickLetter(round.id, 'vowel')"
         >
           Vowel
@@ -26,19 +27,48 @@
         <button
           type="button"
           class="pick"
-          :disabled="!canPick || !round.consonants.length"
+          :disabled="!canPickConsonant"
           @click="game.pickLetter(round.id, 'consonant')"
         >
           Consonant
         </button>
       </div>
 
-      <p v-if="!canStartTimer && !round.timerStarted" class="hint">
+      <p v-if="!round.timerStarted && round.letters.length < LETTER_SLOTS" class="hint">
         Select 9 letters before the timer can begin.
+      </p>
+      <p v-else-if="!round.timerStarted && !canStartTimer" class="hint">
+        That mix of vowels and consonants isn’t allowed. Follow the rule above.
       </p>
       <p v-else-if="round.secondsLeft === 0 && round.solverStatus === 'error'" class="hint">
         Couldn’t fetch answers.
       </p>
+
+      <div
+        v-if="round.secondsLeft === 0 && round.timerStarted"
+        class="team-words"
+        aria-label="Team words"
+      >
+        <label
+          v-for="team in game.teams"
+          :key="team.id"
+          class="team-word"
+          :class="{ invalid: wordError(team.id) }"
+        >
+          <span class="team-name">{{ team.name }}</span>
+          <input
+            :value="teamWord(team.id)"
+            type="text"
+            maxlength="9"
+            autocomplete="off"
+            :disabled="round.answersRevealed || round.completed"
+            :aria-invalid="wordError(team.id) ? 'true' : 'false'"
+            :aria-describedby="`word-preview-${team.id}`"
+            @input="onTeamWordInput(team.id, $event)"
+          />
+          <span :id="`word-preview-${team.id}`" class="word-preview">{{ wordPreview(team.id) }}</span>
+        </label>
+      </div>
 
       <div v-if="round.answersRevealed" class="answers" aria-label="Longest words">
         <p class="answers-label">Longest words</p>
@@ -68,7 +98,7 @@
         v-else-if="round.secondsLeft === 0 && !round.answersRevealed && round.solverStatus !== 'error'"
         type="button"
         class="show-answers"
-        :disabled="round.solverStatus !== 'ready'"
+        :disabled="!canShowAnswers"
         @click="game.revealAnswers(round.id)"
       >
         {{ round.solverStatus === 'ready' ? 'Show answers' : 'Looking up words…' }}
@@ -94,7 +124,15 @@
 </template>
 
 <script setup lang="ts">
-import { LETTER_SLOTS } from '~/utils/letters'
+import {
+  LETTER_SLOTS,
+  LETTER_SPLIT_RULE,
+  canPickKind,
+  countLetterSplit,
+  isPlayedWordValid,
+  isValidLetterSplit,
+  lettersPoints,
+} from '~/utils/letters'
 import { useGameStore, type LettersRound } from '~/stores/game'
 
 const props = defineProps<{
@@ -104,21 +142,80 @@ const props = defineProps<{
 const game = useGameStore()
 let ticker: ReturnType<typeof setInterval> | null = null
 
-const canPick = computed(
+const picking = computed(
   () => props.round.letters.length < LETTER_SLOTS && !props.round.timerStarted,
 )
 
-const canStartTimer = computed(
-  () => props.round.letters.length === LETTER_SLOTS && !props.round.timerStarted,
+const canPickVowel = computed(
+  () =>
+    picking.value
+    && props.round.vowels.length > 0
+    && canPickKind(props.round.letters, 'vowel'),
 )
+
+const canPickConsonant = computed(
+  () =>
+    picking.value
+    && props.round.consonants.length > 0
+    && canPickKind(props.round.letters, 'consonant'),
+)
+
+const canStartTimer = computed(
+  () => !props.round.timerStarted && isValidLetterSplit(props.round.letters),
+)
+
+const splitLabel = computed(() => {
+  const { vowels, consonants } = countLetterSplit(props.round.letters)
+  return `${vowels}V / ${consonants}C`
+})
 
 const clockHint = computed(() =>
   canStartTimer.value
     ? 'Start the 30 second clock'
-    : 'Select 9 letters before the timer can begin',
+    : 'Pick 9 letters as 3V/6C, 4V/5C, or 5V/4C',
 )
 
 const revealedWords = computed(() => props.round.solverWords.slice(0, 2))
+
+function teamWord(teamId: string) {
+  return props.round.teamWords.find((entry) => entry.teamId === teamId)?.word ?? ''
+}
+
+const canShowAnswers = computed(() => {
+  if (props.round.solverStatus !== 'ready') {
+    return false
+  }
+  return game.teams.every((team) =>
+    isPlayedWordValid(teamWord(team.id), props.round.letters),
+  )
+})
+
+function wordError(teamId: string) {
+  const word = teamWord(teamId)
+  if (isPlayedWordValid(word, props.round.letters)) {
+    return ''
+  }
+  return 'Use only the tiles on the board'
+}
+
+function wordPreview(teamId: string) {
+  const error = wordError(teamId)
+  if (error) {
+    return error
+  }
+  const word = teamWord(teamId)
+  if (!word) {
+    return 'No word · 0 points'
+  }
+  const awarded = lettersPoints(word.length)
+  return `${word.length} letters · ${awarded} point${awarded === 1 ? '' : 's'}`
+}
+
+function onTeamWordInput(teamId: string, event: Event) {
+  const input = event.target as HTMLInputElement
+  game.setTeamWord(props.round.id, teamId, input.value)
+  input.value = teamWord(teamId)
+}
 
 const canEndRound = computed(
   () =>
@@ -231,6 +328,14 @@ h1 {
 .count {
   margin: 0;
   color: var(--studio-cream);
+}
+
+.rule {
+  margin: 0;
+  max-width: 36rem;
+  color: var(--studio-cream);
+  font-size: 0.9rem;
+  line-height: 1.4;
 }
 
 .picks {
@@ -382,5 +487,60 @@ h1 {
   margin: 0;
   color: var(--studio-cream);
   font-size: 0.9rem;
+}
+
+.team-words {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+  width: min(40rem, 100%);
+  text-align: left;
+}
+
+.team-word {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.team-name {
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  font-weight: 800;
+  color: var(--studio-gold);
+}
+
+.team-word input {
+  appearance: none;
+  border: 2px solid #7aa4ff;
+  border-radius: 0.55rem;
+  background: var(--studio-navy);
+  color: var(--studio-white);
+  padding: 0.65rem 0.75rem;
+  font-size: 1.15rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.team-word.invalid input,
+.team-word input[aria-invalid='true'] {
+  border-color: #ff8a8a;
+}
+
+.team-word input:disabled {
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.word-preview {
+  min-height: 1.2em;
+  color: var(--studio-cream);
+  font-size: 0.85rem;
+}
+
+.team-word.invalid .word-preview {
+  color: #ff8a8a;
 }
 </style>

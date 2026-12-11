@@ -12,6 +12,7 @@
         aria-labelledby="score-round-title"
       >
         <h2 id="score-round-title">Who won?</h2>
+
         <div class="choices">
           <button
             v-for="team in game.teams"
@@ -32,19 +33,7 @@
             Draw
           </button>
         </div>
-
-        <label v-if="round.type === 'letters'" class="field">
-          Best word length
-          <input
-            v-model.number="wordLength"
-            type="number"
-            min="1"
-            max="9"
-            step="1"
-          />
-          <span class="preview">{{ preview }}</span>
-        </label>
-        <label v-else class="field">
+        <label class="field">
           Points
           <input v-model.number="points" type="number" min="1" step="1" />
         </label>
@@ -63,38 +52,21 @@
 </template>
 
 <script setup lang="ts">
-import { lettersPoints } from '~/utils/letters'
 import { useGameStore } from '~/stores/game'
 
 const game = useGameStore()
 const round = computed(() => game.currentRound)
 const winnerId = ref<string | null>(null)
 const isDraw = ref(false)
-const wordLength = ref(5)
 const points = ref(10)
 
-const preview = computed(() => {
-  const length = Number(wordLength.value)
-  if (!Number.isInteger(length) || length < 1 || length > 9) {
-    return 'Enter 1–9 letters'
-  }
-  const awarded = lettersPoints(length)
-  if (isDraw.value) {
-    return `${length} letters = ${awarded} points each`
-  }
-  return `${length} letters = ${awarded} points`
-})
-
 const canSubmit = computed(() => {
-  if (!round.value) {
+  const current = round.value
+  if (!current || current.type === 'letters') {
     return false
   }
   if (!isDraw.value && !winnerId.value) {
     return false
-  }
-  if (round.value.type === 'letters') {
-    const length = Number(wordLength.value)
-    return Number.isInteger(length) && length >= 1 && length <= 9
   }
   const value = Number(points.value)
   return Number.isInteger(value) && value >= 1
@@ -112,15 +84,14 @@ function pickDraw() {
 
 async function submit() {
   const current = round.value
-  if (!current || !canSubmit.value) {
+  if (!current || current.type !== 'numbers' || !canSubmit.value) {
     return
   }
   game.completeRound({
     roundId: current.id,
     isDraw: isDraw.value,
     winnerTeamId: winnerId.value,
-    wordLength: current.type === 'letters' ? Number(wordLength.value) : undefined,
-    points: current.type === 'numbers' ? Number(points.value) : undefined,
+    points: Number(points.value),
   })
   await navigateTo('/rounds')
 }
@@ -131,7 +102,6 @@ watch(
     if (open) {
       winnerId.value = null
       isDraw.value = false
-      wordLength.value = 5
       points.value = 10
     }
   },
@@ -204,13 +174,6 @@ input {
   color: var(--studio-white);
   padding: 0.65rem 0.75rem;
   font-size: 1.1rem;
-}
-
-.preview {
-  text-transform: none;
-  letter-spacing: 0;
-  color: var(--studio-cream);
-  font-size: 0.9rem;
 }
 
 .actions {

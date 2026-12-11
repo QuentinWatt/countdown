@@ -33,6 +33,66 @@ const CONSONANT_COUNTS: Record<string, number> = {
 
 export const LETTER_SLOTS = 9
 export const ROUND_SECONDS = 30
+export const MIN_VOWELS = 3
+export const MAX_VOWELS = 5
+export const MIN_CONSONANTS = 4
+export const MAX_CONSONANTS = 6
+export const VOWEL_LETTERS = new Set(['A', 'E', 'I', 'O', 'U'])
+export const LETTER_SPLIT_RULE =
+  'Vowel & consonant minimums: You must pick at least 3 vowels (A, E, I, O, U) and at least 4 consonants, giving three valid splits: 3V/6C, 4V/5C, or 5V/4C.'
+
+export function isVowelLetter(letter: string): boolean {
+  return VOWEL_LETTERS.has(letter.toUpperCase())
+}
+
+export function countLetterSplit(letters: string[]) {
+  let vowels = 0
+  let consonants = 0
+  for (const letter of letters) {
+    if (isVowelLetter(letter)) {
+      vowels += 1
+    } else {
+      consonants += 1
+    }
+  }
+  return { vowels, consonants }
+}
+
+function splitStillPossible(vowels: number, consonants: number): boolean {
+  const remaining = LETTER_SLOTS - vowels - consonants
+  if (remaining < 0) {
+    return false
+  }
+  return (
+    vowels <= MAX_VOWELS
+    && consonants <= MAX_CONSONANTS
+    && vowels + remaining >= MIN_VOWELS
+    && consonants + remaining >= MIN_CONSONANTS
+  )
+}
+
+export function canPickKind(letters: string[], kind: 'vowel' | 'consonant'): boolean {
+  if (letters.length >= LETTER_SLOTS) {
+    return false
+  }
+  const { vowels, consonants } = countLetterSplit(letters)
+  if (kind === 'vowel') {
+    return splitStillPossible(vowels + 1, consonants)
+  }
+  return splitStillPossible(vowels, consonants + 1)
+}
+
+export function isValidLetterSplit(letters: string[]): boolean {
+  if (letters.length !== LETTER_SLOTS) {
+    return false
+  }
+  const { vowels, consonants } = countLetterSplit(letters)
+  return (
+    (vowels === 3 && consonants === 6)
+    || (vowels === 4 && consonants === 5)
+    || (vowels === 5 && consonants === 4)
+  )
+}
 
 /** Countdown letters: 9-letter word scores double. */
 export function lettersPoints(wordLength: number): number {
@@ -72,6 +132,18 @@ export function createLetterBags() {
 
 export function drawLetter(bag: string[]): string | undefined {
   return bag.pop()
+}
+
+export function normalizePlayedWord(raw: string): string {
+  return raw.replace(/[^A-Za-z]/g, '').toUpperCase()
+}
+
+export function isPlayedWordValid(word: string, tiles: string[]): boolean {
+  const normalized = normalizePlayedWord(word)
+  if (!normalized) {
+    return true
+  }
+  return normalized.length <= LETTER_SLOTS && canFormWord(normalized, tiles)
 }
 
 export function canFormWord(word: string, tiles: string[]): boolean {

@@ -46,11 +46,16 @@ function roundSummary(round: GameRound): string {
       ? `${round.letters.length}/9 letters`
       : 'In play'
   }
+  const words = round.teamWords
+    .map((entry) => entry.word)
+    .filter(Boolean)
+    .join(' / ')
+  const wordBit = words ? ` · ${words}` : ''
   if (round.isDraw) {
-    return `Draw · ${round.points} each`
+    return `Draw · ${round.points} each${wordBit}`
   }
   const winner = game.teams.find((team) => team.id === round.winnerTeamId)
-  return `${winner?.name ?? 'Winner'} · ${round.points}`
+  return `${winner?.name ?? 'Winner'} · ${round.points}${wordBit}`
 }
 </script>
 

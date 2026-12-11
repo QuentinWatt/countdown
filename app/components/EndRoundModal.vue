@@ -31,7 +31,14 @@ import { useGameStore } from '~/stores/game'
 
 const game = useGameStore()
 
-function confirm() {
+async function confirm() {
+  const round = game.currentRound
+  if (round?.type === 'letters') {
+    game.ensureTeamWordSlots(round.id)
+    game.completeRound({ roundId: round.id })
+    await navigateTo('/rounds')
+    return
+  }
   game.openScoreRoundModal()
 }
 </script>
