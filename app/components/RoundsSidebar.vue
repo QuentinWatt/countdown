@@ -1,0 +1,135 @@
+<template>
+  <aside class="sidebar">
+    <NuxtLink to="/" class="brand">Countdown</NuxtLink>
+    <NuxtLink to="/rounds" class="hub" :class="{ 'is-active': route.path === '/rounds' }">
+      Rounds
+    </NuxtLink>
+    <p class="label">This game</p>
+    <nav class="list" aria-label="Rounds">
+      <p v-if="!game.rounds.length" class="empty">No rounds yet.</p>
+      <NuxtLink
+        v-for="(round, index) in game.rounds"
+        :key="round.id"
+        :to="`/rounds/${round.id}`"
+        class="round-link"
+        active-class="is-active"
+      >
+        <span class="round-index">{{ index + 1 }}</span>
+        <span class="round-meta">
+          <span class="round-type">{{ round.type }}</span>
+          <span v-if="round.type === 'letters'" class="round-detail">
+            {{ round.letters.length }}/9 letters
+          </span>
+        </span>
+      </NuxtLink>
+    </nav>
+    <button type="button" class="new" @click="game.openNewRoundModal()">
+      New round
+    </button>
+  </aside>
+</template>
+
+<script setup lang="ts">
+import { useGameStore } from '~/stores/game'
+
+const game = useGameStore()
+const route = useRoute()
+</script>
+
+<style scoped>
+.sidebar {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+  padding: 1.25rem 1rem;
+  background: linear-gradient(180deg, #10265c 0%, #081433 100%);
+  border-right: 1px solid #2a4a96;
+  min-height: 100vh;
+}
+
+.brand {
+  color: var(--studio-gold);
+  text-decoration: none;
+  font-weight: 800;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  font-size: 0.95rem;
+}
+
+.hub,
+.round-link {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  text-decoration: none;
+  color: var(--studio-cream);
+  border-radius: 0.55rem;
+  padding: 0.55rem 0.65rem;
+}
+
+.hub.is-active,
+.round-link.is-active {
+  background: var(--studio-blue);
+  color: var(--studio-white);
+}
+
+.label {
+  margin: 0.75rem 0 0;
+  font-size: 0.68rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--studio-gold);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  flex: 1;
+}
+
+.empty {
+  margin: 0;
+  font-size: 0.85rem;
+  color: #9bb3e0;
+}
+
+.round-index {
+  width: 1.6rem;
+  height: 1.6rem;
+  display: grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--studio-tile);
+  font-size: 0.75rem;
+  font-weight: 700;
+}
+
+.round-meta {
+  display: flex;
+  flex-direction: column;
+}
+
+.round-type {
+  text-transform: capitalize;
+  font-weight: 700;
+}
+
+.round-detail {
+  font-size: 0.75rem;
+  color: #c9d7f5;
+}
+
+.new {
+  appearance: none;
+  border: none;
+  cursor: pointer;
+  padding: 0.7rem 0.9rem;
+  border-radius: 999px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--studio-navy);
+  background: linear-gradient(180deg, #ffe58a, var(--studio-gold) 55%, #c9a22a);
+}
+</style>

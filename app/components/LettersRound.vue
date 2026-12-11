@@ -1,0 +1,273 @@
+<template>
+  <section class="board">
+    <header class="header">
+      <p class="eyebrow">Letters round</p>
+      <h1>Pick nine letters</h1>
+    </header>
+
+    <ol class="tiles" aria-label="Selected letters">
+      <li v-for="index in LETTER_SLOTS" :key="index" class="tile">
+        {{ round.letters[index - 1] || '' }}
+      </li>
+    </ol>
+
+    <p class="count">{{ round.letters.length }} / {{ LETTER_SLOTS }}</p>
+
+    <div class="picks">
+      <button
+        type="button"
+        class="pick"
+        :disabled="!canPick || !round.vowels.length"
+        @click="game.pickLetter(round.id, 'vowel')"
+      >
+        Vowel
+      </button>
+      <button
+        type="button"
+        class="pick"
+        :disabled="!canPick || !round.consonants.length"
+        @click="game.pickLetter(round.id, 'consonant')"
+      >
+        Consonant
+      </button>
+    </div>
+
+    <div class="clock-row">
+      <div class="clock" :class="{ ticking: round.timerStarted }">
+        {{ round.secondsLeft }}
+      </div>
+      <button
+        v-if="!round.timerStarted"
+        type="button"
+        class="start-clock"
+        :disabled="!canStartTimer"
+        :title="clockHint"
+        @click="startClock"
+      >
+        Start the clock
+      </button>
+      <button
+        v-else
+        type="button"
+        class="end-round"
+        @click="game.openEndRoundConfirm()"
+      >
+        End round
+      </button>
+    </div>
+    <p v-if="!canStartTimer && !round.timerStarted" class="hint">
+      Select 9 letters before the timer can begin.
+    </p>
+  </section>
+</template>
+
+<script setup lang="ts">
+import { LETTER_SLOTS } from '~/utils/letters'
+import { useGameStore, type LettersRound } from '~/stores/game'
+
+const props = defineProps<{
+  round: LettersRound
+}>()
+
+const game = useGameStore()
+let ticker: ReturnType<typeof setInterval> | null = null
+
+const canPick = computed(
+  () => props.round.letters.length < LETTER_SLOTS && !props.round.timerStarted,
+)
+
+const canStartTimer = computed(
+  () => props.round.letters.length === LETTER_SLOTS && !props.round.timerStarted,
+)
+
+const clockHint = computed(() =>
+  canStartTimer.value
+    ? 'Start the 30 second clock'
+    : 'Select 9 letters before the timer can begin',
+)
+
+function clearTicker() {
+  if (ticker) {
+    clearInterval(ticker)
+    ticker = null
+  }
+}
+
+function startTicker() {
+  clearTicker()
+  ticker = setInterval(() => {
+    game.tickTimer(props.round.id)
+    if (props.round.secondsLeft <= 0) {
+      clearTicker()
+    }
+  }, 1000)
+}
+
+function startClock() {
+  game.startTimer(props.round.id)
+}
+
+watch(
+  () => [props.round.id, props.round.timerStarted, props.round.secondsLeft] as const,
+  ([, started, seconds]) => {
+    if (started && seconds > 0 && !ticker) {
+      startTicker()
+    }
+    if (!started || seconds <= 0) {
+      clearTicker()
+    }
+  },
+  { immediate: true },
+)
+
+onUnmounted(clearTicker)
+</script>
+
+<style scoped>
+.board {
+  min-height: 100vh;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1.1rem;
+  padding: 2rem 1.25rem;
+  text-align: center;
+}
+
+.header {
+  display: flex;
+  flex-direction: column;
+  gap: 0.3rem;
+}
+
+.eyebrow {
+  margin: 0;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+  font-size: 0.75rem;
+  color: var(--studio-gold);
+}
+
+h1 {
+  margin: 0;
+  font-size: clamp(1.6rem, 4vw, 2.4rem);
+}
+
+.tiles {
+  list-style: none;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.45rem;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.tile {
+  width: 3.1rem;
+  height: 3.6rem;
+  display: grid;
+  place-items: center;
+  background: linear-gradient(180deg, var(--studio-blue-bright), var(--studio-tile));
+  border: 2px solid #7aa4ff;
+  border-radius: 0.35rem;
+  box-shadow: 0 6px 0 #081433;
+  font-size: 1.7rem;
+  font-weight: 700;
+}
+
+.count {
+  margin: 0;
+  color: var(--studio-cream);
+}
+
+.picks {
+  display: flex;
+  gap: 0.75rem;
+}
+
+.pick,
+.start-clock {
+  appearance: none;
+  border: 2px solid #7aa4ff;
+  background: var(--studio-blue);
+  color: var(--studio-white);
+  cursor: pointer;
+  padding: 0.85rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.pick:disabled,
+.start-clock:disabled {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+
+.pick:not(:disabled):hover,
+.start-clock:not(:disabled):hover {
+  background: var(--studio-blue-bright);
+}
+
+.clock-row {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-top: 0.5rem;
+}
+
+.clock {
+  width: 4.5rem;
+  height: 4.5rem;
+  border-radius: 50%;
+  border: 6px solid #6b7fa8;
+  display: grid;
+  place-items: center;
+  font-size: 1.4rem;
+  font-weight: 800;
+  color: #9bb3e0;
+}
+
+.clock.ticking {
+  border-color: var(--studio-gold);
+  color: var(--studio-cream);
+}
+
+.start-clock {
+  border-color: var(--studio-gold);
+  color: var(--studio-navy);
+  background: linear-gradient(180deg, #ffe58a, var(--studio-gold) 55%, #c9a22a);
+}
+
+.start-clock:disabled {
+  background: #4a5c86;
+  border-color: #6b7fa8;
+  color: #c9d7f5;
+}
+
+.end-round {
+  appearance: none;
+  border: 2px solid var(--studio-gold);
+  background: transparent;
+  color: var(--studio-cream);
+  cursor: pointer;
+  padding: 0.85rem 1.4rem;
+  border-radius: 999px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.end-round:hover {
+  background: rgba(232, 197, 71, 0.12);
+}
+
+.hint {
+  margin: 0;
+  color: var(--studio-cream);
+  font-size: 0.9rem;
+}
+</style>

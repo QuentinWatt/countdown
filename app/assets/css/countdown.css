@@ -1,0 +1,29 @@
+:root {
+  --studio-navy: #0a1a4a;
+  --studio-navy-mid: #0f2a6b;
+  --studio-blue: #1a4db3;
+  --studio-blue-bright: #2a6ae0;
+  --studio-gold: #e8c547;
+  --studio-cream: #f4ecd0;
+  --studio-white: #f8fbff;
+  --studio-tile: #163a9c;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#__nuxt {
+  min-height: 100%;
+  margin: 0;
+}
+
+body {
+  font-family: 'Trebuchet MS', 'Gill Sans', 'Segoe UI', sans-serif;
+  background: radial-gradient(ellipse at 50% 20%, #14306e 0%, var(--studio-navy) 55%, #050d28 100%);
+  color: var(--studio-white);
+}
